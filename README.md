@@ -4,7 +4,7 @@ Non-compliant Kafka infrastructure is stopped in the pull request, before it rea
 
 Kafka clusters and topics are declared as [Confluent for Kubernetes](https://docs.confluent.io/operator/current/overview.html) manifests. On every pull request, OPA/Conftest checks them against enterprise mandates written in Rego.
 
-**[Portfolio and demo video](https://surath-majumdar.github.io/#kafka-pac)** (recorded before the December 2026 schema corrections described below, so some rule details may differ)
+**[Portfolio and demo video](https://surath-majumdar.github.io/#kafka-pac)** 
 
 ## How the gate works
 
