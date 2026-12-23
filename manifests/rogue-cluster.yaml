@@ -1,8 +1,8 @@
-
+# Intentionally non-compliant: CI passes only if every resource here is DENIED
 apiVersion: platform.confluent.io/v1beta1
-kind: Kafka
+kind: KRaftController
 metadata:
-  name: kafka-rogue
+  name: kraft-rogue
   namespace: confluent
 spec:
   replicas: 3
@@ -11,7 +11,7 @@ spec:
     init: confluentinc/confluent-init-container:2.8.0
   dataVolumeCapacity: 100Gi
   storageClass:
-      name: gp2  
+    name: gp2
 ---
 apiVersion: platform.confluent.io/v1beta1
 kind: Kafka
@@ -29,4 +29,4 @@ spec:
   dependencies:
     kRaftController:
       clusterRef:
-        name: kraft-rogue            
+        name: kraft-rogue

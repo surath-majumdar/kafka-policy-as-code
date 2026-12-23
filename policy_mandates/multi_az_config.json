@@ -1,0 +1,6 @@
+{
+  "multi_az_mandates": {
+    "zone_label": "topology.kubernetes.io/zone",
+    "node_label": "kubernetes.io/hostname"
+  }
+}

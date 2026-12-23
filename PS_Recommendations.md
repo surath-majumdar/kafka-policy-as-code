@@ -16,16 +16,24 @@ Mandate: All persistent volume claims associated with Kafka and KRaft components
 3. AWS Identity Integration (IRSA)
 To maintain a zero-trust security posture, Confluent pods must utilize temporary, scoped AWS credentials rather than long-lived access keys.
 
-Mandate: Both Kafka and KRaft components must explicitly define a valid AWS IAM role utilizing the [eks.amazonaws.com/role-arn](https://eks.amazonaws.com/role-arn) annotation within their pod templates.
+Mandate: Both Kafka and KRaft components must set podTemplate.serviceAccountName to a dedicated Kubernetes ServiceAccount. That ServiceAccount must carry a valid IAM role in the `eks.amazonaws.com/role-arn` annotation, because EKS reads the role from the ServiceAccount and not from the pod.
 
 4. Fault Tolerance and Node Distribution
-To survive AWS Availability Zone (AZ) or individual underlying EC2 instance failures, stateful replicas must not be scheduled on the same physical or virtual hardware.
+To survive individual underlying EC2 instance failures, stateful replicas must not be scheduled on the same physical or virtual hardware.
 
-Mandate: Pod Anti-Affinity rules must be explicitly defined in the Custom Resource specifications under the podTemplate. The topology key must enforce separation across the underlying nodes.
-5. Multi-Region Zone Distribution (Topology Spread)To achieve a true Multi-Region Cluster (MRC) architecture and ensure geographical fault tolerance, replica placement must be mathematically distributed across AWS Availability Zones (AZs) rather than relying solely on node-level anti-affinity.
+Mandate: Both Kafka and KRaft components must define a required (hard) Pod Anti-Affinity rule under the podTemplate, using the kubernetes.io/hostname topology key.
 
-Mandate: Both Kafka and KRaft components must explicitly define topologySpreadConstraints. The configuration must utilize the topology.kubernetes.io/zone topology key to enforce strict distribution across physical AZs.
+5. Multi-AZ Distribution (Topology Spread)
+To ensure fault tolerance within the region, replica placement must be distributed across AWS Availability Zones (AZs) rather than relying solely on node-level anti-affinity.
 
-6. Broker Rack AwarenessTo guarantee that Kafka's internal partition replica placement algorithm aligns with the physical cloud infrastructure, brokers must be inherently aware of their geographical deployment zones.
+Mandate: Both Kafka and KRaft components must explicitly define topologySpreadConstraints using the topology.kubernetes.io/zone topology key with whenUnsatisfiable set to DoNotSchedule.
 
-Mandate: Kafka components must explicitly define rack awareness mapping. The rack.topology specification must be set to topology.kubernetes.io/zone to sync the broker configuration with the underlying Kubernetes and AWS AZ labels.
+6. Broker Rack Awareness
+To guarantee that Kafka's internal partition replica placement algorithm aligns with the physical cloud infrastructure, brokers must be aware of the zone they run in.
+
+Mandate: Kafka components must include topology.kubernetes.io/zone in spec.rackAssignment.nodeLabels, and their ServiceAccount must be allowed to read nodes and pods.
+
+7. Region Restriction
+Confluent custom resources have no region field, so the region is enforced through Kubernetes scheduling.
+
+Mandate: Both Kafka and KRaft components must define a required nodeAffinity rule that limits topology.kubernetes.io/region to us-west-2.

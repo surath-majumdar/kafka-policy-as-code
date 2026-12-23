@@ -1,35 +1,48 @@
 package main
 
-# Rule 1: Min Replicas
-deny contains msg if { 
+# Mandate 1: High Availability (brokers)
+deny contains msg if {
     input.kind == "Kafka"
     min_rep := data.cluster_mandates.min_replicas
-    input.spec.replicas < min_rep
-    msg := sprintf("Governance Violation: Cluster '%v' requires at least %v replicas.", [input.metadata.name, min_rep])
+    not has_min_replicas(input, min_rep)
+    msg := sprintf("Governance Violation: Cluster '%v' requires at least %v replicas.", [resource_name(input), min_rep])
 }
 
-# Rule 2: Controller Count
+# Mandate 1: High Availability (controller quorum)
 deny contains msg if {
     input.kind == "KRaftController"
-    input.spec.replicas < data.cluster_mandates.kraft_controller_nodes
+    not has_min_replicas(input, data.cluster_mandates.kraft_controller_nodes)
     msg := "Governance Violation: Kraft controller node count does not meet enterprise minimum."
 }
 
-# Rule 3: Storage Class Enforcement
+# False when the field is missing, so an unset replica count is denied
+has_min_replicas(manifest, minimum) if {
+    is_number(manifest.spec.replicas)
+    manifest.spec.replicas >= minimum
+}
+
+# Mandate 2: Storage Class Enforcement (Kafka and KRaft)
 deny contains msg if {
-    input.kind == "Kafka"
+    managed_kinds[input.kind]
     storage_req := data.cluster_mandates.storage_class
-    input.spec.storageClass.name != storage_req
-    msg := sprintf("Governance Violation: Cluster must use approved storage class: %v", [storage_req])
+    not has_storage_class(input, storage_req)
+    msg := sprintf("Governance Violation: %v '%v' must use approved storage class: %v", [input.kind, resource_name(input), storage_req])
 }
 
-# Mandate 4: Fault Tolerance and Node Distribution
+has_storage_class(manifest, required) if {
+    manifest.spec.storageClass.name == required
+}
+
+# Mandate 4: Fault Tolerance and Node Distribution (Kafka and KRaft)
 deny contains msg if {
-    input.kind == "Kafka"
-    not has_pod_anti_affinity(input)
-    msg := sprintf("Governance Violation: %v requires podAntiAffinity to be defined in the podTemplate.", [input.kind])
+    managed_kinds[input.kind]
+    node_label := data.multi_az_mandates.node_label
+    not has_pod_anti_affinity(input, node_label)
+    msg := sprintf("Governance Violation: %v requires a hard podAntiAffinity rule on %v in the podTemplate.", [input.kind, node_label])
 }
 
-has_pod_anti_affinity(manifest) if {
-    manifest.spec.podTemplate.affinity.podAntiAffinity
+# "preferred" anti-affinity is only a hint to the scheduler, so it does not count
+has_pod_anti_affinity(manifest, node_label) if {
+    some term in manifest.spec.podTemplate.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution
+    term.topologyKey == node_label
 }

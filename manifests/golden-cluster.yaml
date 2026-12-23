@@ -1,3 +1,35 @@
+# IRSA: EKS reads the IAM role from the ServiceAccount used by the pods
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: confluent-kafka
+  namespace: confluent
+  annotations:
+    eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/confluent-kafka-role"
+---
+# Rack awareness: brokers look up the zone label of the node they run on
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: confluent-kafka-rack-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: confluent-kafka-rack-reader
+subjects:
+  - kind: ServiceAccount
+    name: confluent-kafka
+    namespace: confluent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: confluent-kafka-rack-reader
+---
 apiVersion: platform.confluent.io/v1beta1
 kind: KRaftController
 metadata:
@@ -5,9 +37,32 @@ metadata:
   namespace: confluent
 spec:
   replicas: 3
+  image:
+    application: confluentinc/cp-server:7.6.0
+    init: confluentinc/confluent-init-container:2.8.0
+  dataVolumeCapacity: 100Gi
+  storageClass:
+    name: gp3-encrypted
   podTemplate:
-    annotations:
-      eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/confluent-kafka-role"
+    serviceAccountName: confluent-kafka
+    affinity:
+      # Keep the workload in the approved AWS region
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: topology.kubernetes.io/region
+                  operator: In
+                  values:
+                    - us-west-2
+      # One replica per node
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: kraft-golden
+            topologyKey: kubernetes.io/hostname
+    # Spread replicas across Availability Zones
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
@@ -15,14 +70,6 @@ spec:
         labelSelector:
           matchLabels:
             app: kraft-golden
-    # New: Topology Spread for AZ distribution 
-  dataVolumeCapacity: 100Gi
-  image:
-    application: confluentinc/cp-server:7.6.0
-    init: confluentinc/confluent-init-container:2.8.0
-  # New Enforced Encrypted Storage Class
-  storageClass:
-    name: gp3-encrypted
 ---
 apiVersion: platform.confluent.io/v1beta1
 kind: Kafka
@@ -31,37 +78,44 @@ metadata:
   namespace: confluent
 spec:
   replicas: 3
+  oneReplicaPerNode: true
   image:
     application: confluentinc/cp-server:7.6.0
     init: confluentinc/confluent-init-container:2.8.0
   dataVolumeCapacity: 100Gi
-  # New Enforced Encrypted Storage Class
   storageClass:
     name: gp3-encrypted
-  rack:
-    topology: topology.kubernetes.io/zone
+  rackAssignment:
+    nodeLabels:
+      - topology.kubernetes.io/zone
   dependencies:
     kRaftController:
       clusterRef:
-        name: kraft-golden  
+        name: kraft-golden
   podTemplate:
-    annotations:
-      eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/confluent-kafka-role"
+    serviceAccountName: confluent-kafka
     affinity:
+      # Keep the workload in the approved AWS region
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: topology.kubernetes.io/region
+                  operator: In
+                  values:
+                    - us-west-2
+      # One replica per node
       podAntiAffinity:
         requiredDuringSchedulingIgnoredDuringExecution:
           - labelSelector:
-              matchExpressions:
-                - key: app
-                  operator: In
-                  values:
-                    - kafka
-            topologyKey: "kubernetes.io/hostname"
+              matchLabels:
+                app: kafka-golden
+            topologyKey: kubernetes.io/hostname
+    # Spread replicas across Availability Zones
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
         whenUnsatisfiable: DoNotSchedule
         labelSelector:
           matchLabels:
-            app: kafka-golden  
-
+            app: kafka-golden
